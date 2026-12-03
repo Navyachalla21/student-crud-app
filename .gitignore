@@ -1,14 +1,6 @@
-# Ignore SQLite database
-database.db
-
-# Ignore Python cache
+venv/
 __pycache__/
 *.pyc
-
-# Ignore virtual environment
-venv/
+*.db
 .env
-
-# OS files
-.DS_Store
-Thumbs.db
+.vscode/

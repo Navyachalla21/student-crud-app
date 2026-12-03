@@ -1,27 +1,79 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="login-container">
-    <h2>Admin Login</h2>
-    <form method="POST">
-        <label>Username</label>
-        <input type="text" name="username" required placeholder="Enter username">
+<header class="top">
+  <div><h1>Students</h1><p class="muted">Manage enrolment records for your institution.</p></div>
+  <a class="btn primary" href="{{ url_for('add_student') }}">Add student</a>
+</header>
 
-        <label>Password</label>
-        <div class="password-container">
-            <input type="password" name="password" id="password" required placeholder="Enter password">
-            <span id="togglePassword">👁️</span>
-        </div>
-        <button type="submit">Login</button>
-    </form>
+<section class="stats">
+  <div class="stat"><b>{{ stats.total }}</b><span>Students enrolled</span></div>
+  <div class="stat"><b>{{ stats.courses }}</b><span>Courses represented</span></div>
+  <div class="stat"><b>{{ stats.starred }}</b><span>Starred</span></div>
+</section>
+
+<form class="toolbar" method="get">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search by name, roll number, email, course or phone" aria-label="Search students">
+  <select name="sort" aria-label="Sort by" onchange="this.form.submit()">
+    {% for k, label in [('recent','Newest first'),('name','Name'),('roll','Roll number'),('course','Course'),('year','Year')] %}
+    <option value="{{ k }}" {{ 'selected' if sort == k }}>{{ label }}</option>{% endfor %}
+  </select>
+  <button class="btn" type="submit">Search</button>
+  {% if q %}<a class="btn ghost" href="{{ url_for('index') }}">Clear</a>{% endif %}
+</form>
+
+<div class="card">
+  {% if students %}
+  <div class="scroll">
+  <table>
+    <thead><tr><th></th><th>Student</th><th>Roll no.</th><th>Course</th><th>Year</th><th>Phone</th><th class="r">Actions</th></tr></thead>
+    <tbody>
+    {% for s in students %}
+      <tr class="{{ 'starred' if s.highlighted }}">
+        <td class="narrow">
+          <form method="post" action="{{ url_for('toggle_highlight', sid=s.id) }}">
+            <button class="icon star {{ 'on' if s.highlighted }}" aria-label="{{ 'Unstar' if s.highlighted else 'Star' }} {{ s.name }}" title="{{ 'Unstar' if s.highlighted else 'Star' }}">★</button>
+          </form>
+        </td>
+        <td><div class="who"><span class="av">{{ s.name|initials }}</span>
+          <div><strong>{{ s.name|hl(q) }}</strong><small>{{ s.email|hl(q) }}</small></div></div></td>
+        <td>{{ s.roll_no|hl(q) }}</td>
+        <td>{{ s.course|hl(q) }}</td>
+        <td><span class="chip">Year {{ s.year }}</span></td>
+        <td>{{ (s.phone or '—')|hl(q) }}</td>
+        <td class="r">
+          <a class="btn sm" href="{{ url_for('edit_student', sid=s.id) }}">Edit</a>
+          <button class="btn sm danger" type="button" data-delete="{{ url_for('delete_student', sid=s.id) }}" data-name="{{ s.name }}">Delete</button>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if pages > 1 %}
+  <nav class="pager" aria-label="Pagination">
+    <span class="muted">{{ total }} result{{ '' if total == 1 else 's' }} · Page {{ page }} of {{ pages }}</span>
+    <div>
+      {% if page > 1 %}<a class="btn sm" href="{{ url_for('index', q=q, sort=sort, page=page-1) }}">Previous</a>{% endif %}
+      {% if page < pages %}<a class="btn sm" href="{{ url_for('index', q=q, sort=sort, page=page+1) }}">Next</a>{% endif %}
+    </div>
+  </nav>
+  {% endif %}
+  {% else %}
+  <div class="empty">
+    {% if q %}<h2>No students match “{{ q }}”</h2><p class="muted">Check the spelling or try a roll number or course instead.</p>
+      <a class="btn" href="{{ url_for('index') }}">Clear search</a>
+    {% else %}<h2>No students yet</h2><p class="muted">Add your first student to start building the registry.</p>
+      <a class="btn primary" href="{{ url_for('add_student') }}">Add student</a>{% endif %}
+  </div>
+  {% endif %}
 </div>
 
-<script>
-    const togglePassword = document.querySelector('#togglePassword');
-    const password = document.querySelector('#password');
-    togglePassword.addEventListener('click', function () {
-        const type = password.getAttribute('type') === 'password' ? 'text' : 'password';
-        password.setAttribute('type', type);
-        this.textContent = type === 'password' ? '👁️' : '🙈';
-    });
-</script>
+<dialog id="confirm">
+  <form method="post" id="confirm-form">
+    <h2>Delete this student?</h2>
+    <p class="muted"><strong id="confirm-name"></strong> will be removed permanently. This can’t be undone.</p>
+    <div class="actions"><button class="btn" type="button" id="confirm-cancel">Keep student</button>
+      <button class="btn danger solid" type="submit">Delete student</button></div>
+  </form>
+</dialog>
 {% endblock %}
