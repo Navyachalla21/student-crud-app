@@ -1,10 +1,14 @@
+import csv
+import io
 import os
 import re
+import secrets
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from markupsafe import Markup, escape
-from flask import (Flask, flash, g, redirect, render_template, request,
-                   url_for)
+from flask import (Flask, Response, abort, flash, g, redirect, render_template,
+                   request, session, url_for)
+from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 DATABASE = os.path.join(BASE_DIR, "students.db")
@@ -28,8 +32,73 @@ FIELDS = ("roll_no", "name", "email", "phone", "course", "year", "semester", "do
 INSERT_SQL = f"INSERT INTO students ({','.join(FIELDS)}) VALUES ({','.join('?' * len(FIELDS))})"
 UPDATE_SQL = f"UPDATE students SET {','.join(f + '=?' for f in FIELDS)} WHERE id=?"
 
+def load_secret_key():
+    """Use SECRET_KEY from the environment, else a random key saved once in .secret_key."""
+    if os.environ.get("SECRET_KEY"):
+        return os.environ["SECRET_KEY"]
+    path = os.path.join(BASE_DIR, ".secret_key")
+    if not os.path.exists(path):
+        with open(path, "w") as fh:
+            fh.write(secrets.token_hex(32))
+    with open(path) as fh:
+        return fh.read().strip()
+
+
+ADMIN_USER = os.environ.get("ADMIN_USERNAME", "admin")
+_DEFAULT_PW = "admin123"
+ADMIN_HASH = generate_password_hash(os.environ.get("ADMIN_PASSWORD", _DEFAULT_PW))
+
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "change-this-in-production")
+app.secret_key = load_secret_key()
+app.permanent_session_lifetime = timedelta(hours=8)
+app.config.update(SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_HTTPONLY=True)
+
+
+def csrf_token():
+    if "csrf" not in session:
+        session["csrf"] = secrets.token_urlsafe(32)
+    return session["csrf"]
+
+
+app.jinja_env.globals["csrf_token"] = csrf_token
+
+
+@app.before_request
+def guard():
+    """CSRF check on every POST, then require admin login for everything except /login."""
+    if request.endpoint in (None, "static"):
+        return
+    if request.method == "POST":
+        sent, real = request.form.get("csrf_token", ""), session.get("csrf", "")
+        if not real or not secrets.compare_digest(sent.encode(), real.encode()):
+            abort(400, "Invalid or missing security token. Reload the page and try again.")
+    if request.endpoint != "login" and not session.get("admin"):
+        return redirect(url_for("login", next=request.full_path.rstrip("?")))
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if session.get("admin"):
+        return redirect(url_for("index"))
+    error = None
+    if request.method == "POST":
+        user_ok = request.form.get("username", "").strip() == ADMIN_USER
+        pass_ok = check_password_hash(ADMIN_HASH, request.form.get("password", ""))
+        if user_ok and pass_ok:
+            session.clear()
+            session["admin"], session.permanent = True, True
+            nxt = request.args.get("next", "")
+            safe = nxt.startswith("/") and not nxt.startswith("//") and "\\" not in nxt
+            return redirect(nxt if safe else url_for("index"))
+        error = "Incorrect username or password."
+    return render_template("login.html", error=error)
+
+
+@app.post("/logout")
+def logout():
+    session.clear()
+    flash("You have been signed out.", "success")
+    return redirect(url_for("login"))
 
 
 def get_db():
@@ -141,19 +210,36 @@ def row_values(d):
     return tuple(int(d[f]) if f in ("year", "semester") else d[f] for f in FIELDS)
 
 
+def filter_query(args):
+    q = args.get("q", "").strip()
+    course, year, status = args.get("course", ""), args.get("year", ""), args.get("status", "")
+    clauses, params = [], []
+    if q:
+        clauses.append("(roll_no LIKE ? OR name LIKE ? OR email LIKE ? OR course LIKE ? OR phone LIKE ? OR guardian_name LIKE ?)")
+        params += [f"%{q}%"] * 6
+    if course in COURSES:
+        clauses.append("course = ?"); params.append(course)
+    else:
+        course = ""
+    if year in ("1", "2", "3", "4"):
+        clauses.append("year = ?"); params.append(int(year))
+    else:
+        year = ""
+    if status in STATUSES:
+        clauses.append("status = ?"); params.append(status)
+    else:
+        status = ""
+    where = "WHERE " + " AND ".join(clauses) if clauses else ""
+    return q, course, year, status, where, params
+
+
 @app.route("/")
 def index():
-    q = request.args.get("q", "").strip()
+    q, course, year, status, where, params = filter_query(request.args)
     sort = request.args.get("sort", "recent")
     sort = sort if sort in SORTS else "recent"
     page = max(request.args.get("page", 1, type=int), 1)
     direction = "DESC" if sort == "recent" else "ASC"
-
-    where, params = "", []
-    if q:
-        where = "WHERE roll_no LIKE ? OR name LIKE ? OR email LIKE ? OR course LIKE ? OR phone LIKE ? OR guardian_name LIKE ?"
-        params = [f"%{q}%"] * 6
-
     db = get_db()
     total = db.execute(f"SELECT COUNT(*) FROM students {where}", params).fetchone()[0]
     pages = max((total + PER_PAGE - 1) // PER_PAGE, 1)
@@ -163,8 +249,30 @@ def index():
         params + [PER_PAGE, (page - 1) * PER_PAGE]).fetchall()
     stats = db.execute("SELECT COUNT(*) AS total, COUNT(DISTINCT course) AS courses, "
                        "COALESCE(SUM(highlighted),0) AS starred FROM students").fetchone()
-    return render_template("index.html", students=rows, q=q, sort=sort, page=page,
-                           pages=pages, total=total, stats=stats)
+    filters = dict(q=q, course=course, year=year, status=status, sort=sort)
+    return render_template("index.html", students=rows, q=q, sort=sort, page=page, pages=pages, total=total,
+                           stats=stats, filters=filters, courses=COURSES, statuses=STATUSES,
+                           active_filters=any((q, course, year, status)))
+
+
+def csv_safe(value):
+    """Stop spreadsheet formula injection, but leave phone numbers like +91... alone."""
+    text = "" if value is None else str(value)
+    if text and text[0] in "=+-@" and not re.fullmatch(r"\+?\d+", text):
+        return "'" + text
+    return text
+
+
+@app.route("/export.csv")
+def export_csv():
+    *_, where, params = filter_query(request.args)
+    rows = get_db().execute(f"SELECT {','.join(FIELDS)} FROM students {where} ORDER BY roll_no", params).fetchall()
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([f.replace("_", " ").title() for f in FIELDS])
+    writer.writerows([[csv_safe(v) for v in row] for row in rows])
+    return Response("\ufeff" + buf.getvalue(), mimetype="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=students.csv"})
 
 
 @app.route("/students/new", methods=["GET", "POST"])
@@ -229,4 +337,7 @@ def delete_student(sid):
 init_db()
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    if not os.environ.get("ADMIN_PASSWORD"):
+        print("\n  Using the default login (admin / admin123). Set ADMIN_PASSWORD to change it.\n")
+    # Set FLASK_DEBUG=0 when deploying.
+    app.run(debug=os.environ.get("FLASK_DEBUG", "1") == "1")

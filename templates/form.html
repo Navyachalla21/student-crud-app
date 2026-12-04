@@ -19,6 +19,7 @@
   {% if errors.get(name) %}<em>{{ errors[name] }}</em>{% endif %}</label>
 {% endmacro %}
 <form class="card form" method="post" novalidate data-courses='{{ courses|tojson }}'>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <h2 class="wide">Academic details</h2>
   {{ field('roll_no', 'Roll number', required=True) }}
   {{ pick('course', 'Course', courses, True) }}

@@ -9,7 +9,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
+<body class="{{ '' if session.get('admin') else 'auth' }}">
+  {% if session.get('admin') %}
   <aside class="side">
     <a class="brand" href="{{ url_for('index') }}"><span class="logo">C</span><span>Campus Registry</span></a>
     <nav>
@@ -17,7 +18,10 @@
       <a href="{{ url_for('add_student') }}" class="{{ 'on' if request.endpoint == 'add_student' }}">Add student</a>
     </nav>
     <p class="side-note">Starred students stay pinned to the top of the list.</p>
+    <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn signout" type="submit">Sign out</button></form>
   </aside>
+  {% endif %}
   <main>
     {% with msgs = get_flashed_messages(with_categories=true) %}
       {% if msgs %}<div class="toasts">{% for c, m in msgs %}<div class="toast {{ c }}" role="status">{{ m }}</div>{% endfor %}</div>{% endif %}

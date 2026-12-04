@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<form class="card login" method="post" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <span class="logo">C</span>
+  <h1>Campus Registry</h1>
+  <p class="muted">Sign in to manage student records.</p>
+  {% if error %}<p class="login-error" role="alert">{{ error }}</p>{% endif %}
+  <label class="f"><span>Username</span><input name="username" autocomplete="username" autofocus required></label>
+  <label class="f"><span>Password</span><input type="password" name="password" autocomplete="current-password" required></label>
+  <button class="btn primary" type="submit">Sign in</button>
+</form>
+{% endblock %}

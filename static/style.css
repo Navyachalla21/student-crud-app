@@ -92,3 +92,13 @@ dialog .actions{margin-top:22px}
 .detail small{color:var(--muted);font-weight:600}.detail p{margin:2px 0 0;font-weight:500;overflow-wrap:anywhere}
 .who.big .av{width:56px;height:56px;font-size:18px}
 @media(max-width:860px){.detail{grid-template-columns:1fr 1fr}}
+
+.toolbar select{max-width:210px}
+.signout{width:100%;background:transparent;color:#d5e3e5;border-color:#2b4a51}
+.signout:hover{background:var(--ink-2);color:#fff;border-color:#3d6169}
+body.auth{justify-content:center;align-items:center}
+body.auth main{flex:0 1 420px;padding:24px}
+.login{display:flex;flex-direction:column;gap:16px;padding:36px}
+.login .logo{color:#fff}
+.login h1{font-size:24px}
+.login-error{margin:0;padding:10px 14px;border-radius:10px;background:#fdeceb;color:var(--danger);font-weight:500}

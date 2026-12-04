@@ -12,13 +12,20 @@
 </section>
 
 <form class="toolbar" method="get">
-  <input type="search" name="q" value="{{ q }}" placeholder="Search by name, roll number, email, course or phone" aria-label="Search students">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search by name, roll number, email, course, phone or guardian" aria-label="Search students">
+  <select name="course" aria-label="Filter by course" onchange="this.form.submit()"><option value="">All courses</option>
+    {% for c in courses %}<option {{ 'selected' if filters.course == c }}>{{ c }}</option>{% endfor %}</select>
+  <select name="year" aria-label="Filter by year" onchange="this.form.submit()"><option value="">All years</option>
+    {% for y in [1,2,3,4] %}<option value="{{ y }}" {{ 'selected' if filters.year == y|string }}>Year {{ y }}</option>{% endfor %}</select>
+  <select name="status" aria-label="Filter by status" onchange="this.form.submit()"><option value="">All statuses</option>
+    {% for st in statuses %}<option {{ 'selected' if filters.status == st }}>{{ st }}</option>{% endfor %}</select>
   <select name="sort" aria-label="Sort by" onchange="this.form.submit()">
     {% for k, label in [('recent','Newest first'),('name','Name'),('roll','Roll number'),('course','Course'),('year','Year')] %}
     <option value="{{ k }}" {{ 'selected' if sort == k }}>{{ label }}</option>{% endfor %}
   </select>
   <button class="btn" type="submit">Search</button>
-  {% if q %}<a class="btn ghost" href="{{ url_for('index') }}">Clear</a>{% endif %}
+  {% if active_filters %}<a class="btn ghost" href="{{ url_for('index') }}">Clear</a>{% endif %}
+  <a class="btn" href="{{ url_for('export_csv', q=filters.q, course=filters.course, year=filters.year, status=filters.status) }}">Export CSV</a>
 </form>
 
 <div class="card">
@@ -30,7 +37,7 @@
     {% for s in students %}
       <tr class="{{ 'starred' if s.highlighted }}">
         <td class="narrow">
-          <form method="post" action="{{ url_for('toggle_highlight', sid=s.id) }}">
+          <form method="post" action="{{ url_for('toggle_highlight', sid=s.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button class="icon star {{ 'on' if s.highlighted }}" aria-label="{{ 'Unstar' if s.highlighted else 'Star' }} {{ s.name }}" title="{{ 'Unstar' if s.highlighted else 'Star' }}">★</button>
           </form>
         </td>
@@ -55,14 +62,14 @@
   <nav class="pager" aria-label="Pagination">
     <span class="muted">{{ total }} result{{ '' if total == 1 else 's' }} · Page {{ page }} of {{ pages }}</span>
     <div>
-      {% if page > 1 %}<a class="btn sm" href="{{ url_for('index', q=q, sort=sort, page=page-1) }}">Previous</a>{% endif %}
-      {% if page < pages %}<a class="btn sm" href="{{ url_for('index', q=q, sort=sort, page=page+1) }}">Next</a>{% endif %}
+      {% if page > 1 %}<a class="btn sm" href="{{ url_for('index', page=page-1, **filters) }}">Previous</a>{% endif %}
+      {% if page < pages %}<a class="btn sm" href="{{ url_for('index', page=page+1, **filters) }}">Next</a>{% endif %}
     </div>
   </nav>
   {% endif %}
   {% else %}
   <div class="empty">
-    {% if q %}<h2>No students match “{{ q }}”</h2><p class="muted">Check the spelling or try a roll number or course instead.</p>
+    {% if active_filters %}<h2>No students match your search or filters</h2><p class="muted">Check the spelling or try clearing a filter.</p>
       <a class="btn" href="{{ url_for('index') }}">Clear search</a>
     {% else %}<h2>No students yet</h2><p class="muted">Add your first student to start building the registry.</p>
       <a class="btn primary" href="{{ url_for('add_student') }}">Add student</a>{% endif %}
@@ -71,7 +78,7 @@
 </div>
 
 <dialog id="confirm">
-  <form method="post" id="confirm-form">
+  <form method="post" id="confirm-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <h2>Delete this student?</h2>
     <p class="muted"><strong id="confirm-name"></strong> will be removed permanently. This can’t be undone.</p>
     <div class="actions"><button class="btn" type="button" id="confirm-cancel">Keep student</button>
