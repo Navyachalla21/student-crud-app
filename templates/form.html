@@ -5,26 +5,46 @@
   <div><h1>{{ 'Edit student' if student else 'Add student' }}</h1>
     <p class="muted">{{ 'Update the details below and save.' if student else 'Enter the student’s details. Fields marked * are required.' }}</p></div>
 </header>
-<form class="card form" method="post" novalidate>
-  {% macro field(name, label, type='text', required=True, hint='') %}
-  <label class="f {{ 'bad' if errors.get(name) }}">
-    <span>{{ label }}{{ ' *' if required }}</span>
-    <input type="{{ type }}" name="{{ name }}" value="{{ data.get(name, '') or '' }}" {{ 'aria-invalid=true' if errors.get(name) }}>
-    {% if errors.get(name) %}<em>{{ errors[name] }}</em>{% elif hint %}<small>{{ hint }}</small>{% endif %}
-  </label>
-  {% endmacro %}
-  {{ field('roll_no', 'Roll number') }}
-  {{ field('name', 'Full name') }}
-  {{ field('email', 'Email', 'email') }}
-  {{ field('phone', 'Phone', 'tel', False, 'Optional. Digits only, with an optional leading +.') }}
-  <label class="f {{ 'bad' if errors.get('course') }}"><span>Course *</span>
-    <select name="course"><option value="">Choose a course</option>
-      {% for c in courses %}<option {{ 'selected' if data.get('course') == c }}>{{ c }}</option>{% endfor %}</select>
-    {% if errors.get('course') %}<em>{{ errors['course'] }}</em>{% endif %}</label>
+{% macro field(name, label, type='text', required=False, hint='') %}
+<label class="f {{ 'bad' if errors.get(name) }}">
+  <span>{{ label }}{{ ' *' if required }}</span>
+  <input type="{{ type }}" name="{{ name }}" value="{{ data.get(name, '') or '' }}">
+  {% if errors.get(name) %}<em>{{ errors[name] }}</em>{% elif hint %}<small>{{ hint }}</small>{% endif %}
+</label>
+{% endmacro %}
+{% macro pick(name, label, options, required=False) %}
+<label class="f {{ 'bad' if errors.get(name) }}"><span>{{ label }}{{ ' *' if required }}</span>
+  <select name="{{ name }}"><option value="">Choose {{ label|lower }}</option>
+    {% for o in options %}<option {{ 'selected' if data.get(name) == o }}>{{ o }}</option>{% endfor %}</select>
+  {% if errors.get(name) %}<em>{{ errors[name] }}</em>{% endif %}</label>
+{% endmacro %}
+<form class="card form" method="post" novalidate data-courses='{{ courses|tojson }}'>
+  <h2 class="wide">Academic details</h2>
+  {{ field('roll_no', 'Roll number', required=True) }}
+  {{ pick('course', 'Course', courses, True) }}
   <label class="f {{ 'bad' if errors.get('year') }}"><span>Year *</span>
-    <select name="year"><option value="">Choose a year</option>
-      {% for y in [1,2,3,4] %}<option value="{{ y }}" {{ 'selected' if data.get('year')|string == y|string }}>Year {{ y }}</option>{% endfor %}</select>
-    {% if errors.get('year') %}<em>{{ errors['year'] }}</em>{% endif %}</label>
+    <select name="year" data-selected="{{ data.get('year', '') }}"></select>
+    {% if errors.get('year') %}<em>{{ errors['year'] }}</em>{% else %}<small>The years available depend on the course.</small>{% endif %}</label>
+  <label class="f {{ 'bad' if errors.get('semester') }}"><span>Semester *</span>
+    <select name="semester" data-selected="{{ data.get('semester', '') or '' }}"></select>
+    {% if errors.get('semester') %}<em>{{ errors['semester'] }}</em>{% endif %}</label>
+  {{ field('admission_year', 'Admission year', 'number', hint='For example, 2024.') }}
+  {{ field('passed_out_year', 'Passed out year', 'number', hint='Fill this in when the student completes the course.') }}
+  {{ pick('status', 'Status', statuses) }}
+
+  <h2 class="wide">Personal details</h2>
+  {{ field('name', 'Full name', required=True) }}
+  {{ field('dob', 'Date of birth', 'date') }}
+  {{ field('email', 'Email', 'email', True) }}
+  {{ pick('gender', 'Gender', genders) }}
+  {{ field('phone', 'Phone', 'tel', hint='Digits only, with an optional leading +.') }}
+  <label class="f {{ 'bad' if errors.get('address') }}"><span>Address</span>
+    <textarea name="address" rows="2">{{ data.get('address', '') or '' }}</textarea></label>
+
+  <h2 class="wide">Parent / guardian details</h2>
+  {{ field('guardian_name', 'Parent / guardian name') }}
+  {{ field('guardian_phone', 'Parent / guardian phone', 'tel') }}
+
   <div class="actions wide">
     <a class="btn" href="{{ url_for('index') }}">Cancel</a>
     <button class="btn primary" type="submit">{{ 'Save changes' if student else 'Add student' }}</button>

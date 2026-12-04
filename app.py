@@ -1,6 +1,7 @@
 import os
 import re
 import sqlite3
+from datetime import date
 from markupsafe import Markup, escape
 from flask import (Flask, flash, g, redirect, render_template, request,
                    url_for)
@@ -9,8 +10,23 @@ BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 DATABASE = os.path.join(BASE_DIR, "students.db")
 PER_PAGE = 8
 SORTS = {"name": "name", "roll": "roll_no", "course": "course", "year": "year", "recent": "id"}
-COURSES = ["Computer Science", "Information Technology", "Electronics", "Mechanical",
-           "Civil", "Electrical", "Business Administration", "Data Science"]
+COURSES = {  # course -> duration in years
+    "BCA": 3, "MCA": 2, "B.Com": 3, "M.Com": 2, "BBA": 3, "MBA": 2,
+    "B.Sc": 3, "M.Sc": 2, "BA": 3, "MA": 2, "M.Tech": 2,
+    "B.Tech - Computer Science Engineering": 4,
+    "B.Tech - Information Technology": 4,
+    "B.Tech - Electronics & Communication Engineering": 4,
+    "B.Tech - Electrical Engineering": 4,
+    "B.Tech - Mechanical Engineering": 4,
+    "B.Tech - Civil Engineering": 4,
+    "B.Tech - Artificial Intelligence & Data Science": 4,
+}
+GENDERS = ["Female", "Male", "Other"]
+STATUSES = ["Active", "Passed out", "Discontinued"]
+FIELDS = ("roll_no", "name", "email", "phone", "course", "year", "semester", "dob", "gender",
+          "address", "guardian_name", "guardian_phone", "admission_year", "passed_out_year", "status")
+INSERT_SQL = f"INSERT INTO students ({','.join(FIELDS)}) VALUES ({','.join('?' * len(FIELDS))})"
+UPDATE_SQL = f"UPDATE students SET {','.join(f + '=?' for f in FIELDS)} WHERE id=?"
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "change-this-in-production")
@@ -42,6 +58,14 @@ def init_db():
             year INTEGER NOT NULL,
             highlighted INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+        # Safe migration: add new columns to an existing database, keeping all records.
+        have = {r[1] for r in db.execute("PRAGMA table_info(students)")}
+        for col, ddl in [("semester", "INTEGER"), ("dob", "TEXT DEFAULT ''"), ("gender", "TEXT DEFAULT ''"),
+                         ("address", "TEXT DEFAULT ''"), ("guardian_name", "TEXT DEFAULT ''"),
+                         ("guardian_phone", "TEXT DEFAULT ''"), ("admission_year", "TEXT DEFAULT ''"), ("passed_out_year", "TEXT DEFAULT ''"),
+                         ("status", "TEXT NOT NULL DEFAULT 'Active'")]:
+            if col not in have:
+                db.execute(f"ALTER TABLE students ADD COLUMN {col} {ddl}")
 
 
 @app.template_filter("hl")
@@ -65,8 +89,10 @@ def initials(name):
 
 
 def validate(form, student_id=None):
-    data = {k: form.get(k, "").strip() for k in ("roll_no", "name", "email", "phone", "course", "year")}
+    data = {k: form.get(k, "").strip() for k in FIELDS}
+    data["status"] = data["status"] or "Active"
     errors = {}
+    phone_re = r"\+?\d{7,15}"
     if not data["roll_no"]:
         errors["roll_no"] = "Enter a roll number."
     else:
@@ -78,13 +104,41 @@ def validate(form, student_id=None):
         errors["name"] = "Enter the student's full name."
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", data["email"]):
         errors["email"] = "Enter a valid email address, like name@college.edu."
-    if data["phone"] and not re.fullmatch(r"\+?\d{7,15}", data["phone"]):
+    if data["phone"] and not re.fullmatch(phone_re, data["phone"]):
         errors["phone"] = "Use 7 to 15 digits, with an optional leading +."
-    if not data["course"]:
-        errors["course"] = "Choose a course."
-    if data["year"] not in {"1", "2", "3", "4"}:
-        errors["year"] = "Choose a year between 1 and 4."
+    if data["guardian_phone"] and not re.fullmatch(phone_re, data["guardian_phone"]):
+        errors["guardian_phone"] = "Use 7 to 15 digits, with an optional leading +."
+    if data["course"] not in COURSES:
+        errors["course"] = "Choose a course from the list."
+    else:
+        years = COURSES[data["course"]]
+        if not data["year"].isdigit() or not 1 <= int(data["year"]) <= years:
+            errors["year"] = f"{data['course']} runs for {years} years. Choose a year from 1 to {years}."
+        elif not data["semester"].isdigit() or int(data["semester"]) not in (2 * int(data["year"]) - 1, 2 * int(data["year"])):
+            errors["semester"] = "Choose a semester that belongs to the selected year."
+    if data["dob"]:
+        try:
+            if date.fromisoformat(data["dob"]) >= date.today():
+                errors["dob"] = "Date of birth must be in the past."
+        except ValueError:
+            errors["dob"] = "Enter a valid date."
+    if data["gender"] and data["gender"] not in GENDERS:
+        errors["gender"] = "Choose a gender from the list."
+    if data["admission_year"] and not (data["admission_year"].isdigit() and 1990 <= int(data["admission_year"]) <= date.today().year + 1):
+        errors["admission_year"] = "Enter a four-digit year, like 2024."
+    if data["passed_out_year"] and not (data["passed_out_year"].isdigit() and 1990 <= int(data["passed_out_year"]) <= date.today().year + 10):
+        errors["passed_out_year"] = "Enter a four-digit year, like 2027."
+    elif data["passed_out_year"] and data["admission_year"].isdigit() and int(data["passed_out_year"]) < int(data["admission_year"]):
+        errors["passed_out_year"] = "Passed out year can't be earlier than the admission year."
+    if data["status"] not in STATUSES:
+        errors["status"] = "Choose a status from the list."
+    elif data["status"] == "Passed out" and not data["passed_out_year"]:
+        errors["passed_out_year"] = "Enter the passed out year for a student with status Passed out."
     return data, errors
+
+
+def row_values(d):
+    return tuple(int(d[f]) if f in ("year", "semester") else d[f] for f in FIELDS)
 
 
 @app.route("/")
@@ -97,8 +151,8 @@ def index():
 
     where, params = "", []
     if q:
-        where = "WHERE roll_no LIKE ? OR name LIKE ? OR email LIKE ? OR course LIKE ? OR phone LIKE ?"
-        params = [f"%{q}%"] * 5
+        where = "WHERE roll_no LIKE ? OR name LIKE ? OR email LIKE ? OR course LIKE ? OR phone LIKE ? OR guardian_name LIKE ?"
+        params = [f"%{q}%"] * 6
 
     db = get_db()
     total = db.execute(f"SELECT COUNT(*) FROM students {where}", params).fetchone()[0]
@@ -119,13 +173,11 @@ def add_student():
     if request.method == "POST":
         data, errors = validate(request.form)
         if not errors:
-            get_db().execute(
-                "INSERT INTO students (roll_no, name, email, phone, course, year) VALUES (?,?,?,?,?,?)",
-                (data["roll_no"], data["name"], data["email"], data["phone"], data["course"], int(data["year"])))
+            get_db().execute(INSERT_SQL, row_values(data))
             get_db().commit()
             flash(f"Added {data['name']}.", "success")
             return redirect(url_for("index"))
-    return render_template("form.html", data=data, errors=errors, courses=COURSES, student=None)
+    return render_template("form.html", data=data, errors=errors, courses=COURSES, genders=GENDERS, statuses=STATUSES, student=None)
 
 
 @app.route("/students/<int:sid>/edit", methods=["GET", "POST"])
@@ -139,13 +191,20 @@ def edit_student(sid):
     if request.method == "POST":
         data, errors = validate(request.form, sid)
         if not errors:
-            db.execute("UPDATE students SET roll_no=?, name=?, email=?, phone=?, course=?, year=? WHERE id=?",
-                       (data["roll_no"], data["name"], data["email"], data["phone"],
-                        data["course"], int(data["year"]), sid))
+            db.execute(UPDATE_SQL, row_values(data) + (sid,))
             db.commit()
             flash(f"Saved changes to {data['name']}.", "success")
             return redirect(url_for("index"))
-    return render_template("form.html", data=data, errors=errors, courses=COURSES, student=student)
+    return render_template("form.html", data=data, errors=errors, courses=COURSES, genders=GENDERS, statuses=STATUSES, student=student)
+
+
+@app.route("/students/<int:sid>")
+def view_student(sid):
+    student = get_db().execute("SELECT * FROM students WHERE id = ?", (sid,)).fetchone()
+    if not student:
+        flash("That student no longer exists.", "error")
+        return redirect(url_for("index"))
+    return render_template("detail.html", s=student)
 
 
 @app.post("/students/<int:sid>/highlight")

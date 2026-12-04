@@ -36,7 +36,7 @@ h2{margin:0 0 6px;font-size:18px}
 .toolbar input:focus,.f input:focus,.f select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px #0e7c8626}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
 .scroll{overflow-x:auto}
-table{width:100%;border-collapse:collapse;min-width:820px}
+table{width:100%;border-collapse:collapse;min-width:980px}
 th{text-align:left;font-size:13px;color:var(--muted);font-weight:600;padding:12px 16px;background:#f8fafa;border-bottom:1px solid var(--line)}
 td{padding:12px 16px;border-bottom:1px solid var(--line);vertical-align:middle}
 tbody tr:last-child td{border-bottom:0}
@@ -78,3 +78,17 @@ dialog .actions{margin-top:22px}
   .top{flex-direction:column}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.form h2{margin:8px 0 0;padding-top:12px;border-top:1px solid var(--line);font-size:16px}
+.form h2:first-child{border:0;padding-top:0;margin-top:0}
+.wide{grid-column:1/-1}
+.f textarea{font:inherit;padding:10px 14px;border:1px solid var(--line);border-radius:10px;resize:vertical}
+.f textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px #0e7c8626}
+.form{max-width:900px}
+.name{color:inherit;text-decoration:none}.name:hover{color:var(--accent-d);text-decoration:underline}
+.chip.st-active{background:#e0f4ea;color:var(--ok)}
+.chip.st-passed-out{background:#e3edfb;color:#245aa8}
+.chip.st-discontinued{background:#fdeceb;color:var(--danger)}
+.detail{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;padding:28px}
+.detail small{color:var(--muted);font-weight:600}.detail p{margin:2px 0 0;font-weight:500;overflow-wrap:anywhere}
+.who.big .av{width:56px;height:56px;font-size:18px}
+@media(max-width:860px){.detail{grid-template-columns:1fr 1fr}}
