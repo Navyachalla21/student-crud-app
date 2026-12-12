@@ -23,7 +23,7 @@
     {% for k, label in [('recent','Newest first'),('name','Name'),('roll','Roll number'),('course','Course'),('year','Year')] %}
     <option value="{{ k }}" {{ 'selected' if sort == k }}>{{ label }}</option>{% endfor %}
   </select>
-  <button class="btn" type="submit">Search</button>
+  <button class="btn primary" type="submit">Search</button>
   {% if active_filters %}<a class="btn ghost" href="{{ url_for('index') }}">Clear</a>{% endif %}
   <a class="btn" href="{{ url_for('export_csv', q=filters.q, course=filters.course, year=filters.year, status=filters.status) }}">Export CSV</a>
 </form>
